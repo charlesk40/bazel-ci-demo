@@ -1,0 +1,15 @@
+# Shared settings for local and CI builds.
+common --enable_platform_specific_config
+
+build --cxxopt=-std=c++17
+build --host_cxxopt=-std=c++17
+
+test --test_output=errors
+
+# CI: plain log output (use with --config=ci).
+common:ci --color=yes
+common:ci --curses=no
+common:ci --show_progress_rate_limit=5
+
+# Personal overrides (remote cache, etc.) go in user.bazelrc, which is git-ignored.
+try-import %workspace%/user.bazelrc

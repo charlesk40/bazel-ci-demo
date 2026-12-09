@@ -1,0 +1,9 @@
+# Bazel output symlinks
+/bazel-*
+# Personal Bazel settings
+user.bazelrc
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+__pycache__/

@@ -1,0 +1,4 @@
+exports_files(
+    ["sample_telemetry.csv"],
+    visibility = ["//visibility:public"],
+)
