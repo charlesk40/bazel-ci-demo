@@ -19,7 +19,22 @@ jobs:
           repository-cache: true
           # Build outputs, reused when inputs are unchanged.
           disk-cache: ${{ github.workflow }}
+          # Unpacked external repositories over 10 MB (e.g. the Python
+          # toolchain), so they aren't extracted and set up on every run.
+          external-cache: true
           # Pull requests read the caches; only main writes them.
           cache-save: ${{ github.event_name != 'pull_request' }}
 
-      - run: bazel test //... --config=ci
+      - run: bazel test //... --config=ci --profile=${{ runner.temp }}/profile.json.gz
+
+      # Where the time went, by phase (loading, analysis, execution).
+      - if: always()
+        run: bazel analyze-profile ${{ runner.temp }}/profile.json.gz
+
+      # Full trace; open it in https://ui.perfetto.dev to see each step,
+      # including which external repositories were slow to set up.
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bazel-profile
+          path: ${{ runner.temp }}/profile.json.gz
