@@ -60,13 +60,13 @@ The disk cache works (nothing was rebuilt or retested) but saves almost no
 time: most of each run went to the analysis phase, before anything is built.
 Compiling is a small part of the total (critical path about 7 s cold).
 
-A Bazel profile (`--profile`) showed the cause: about 23 s per run went to
+A Bazel profile (`--profile`) showed the cause: 12-23 s per run went to
 `rules_swift`'s Swift toolchain auto-detection, which runs the Swift compiler
 preinstalled on the runner to probe its features. This repo has no Swift code;
 `rules_swift` comes in indirectly (`rules_cc` → `protobuf` → `rules_apple` →
-`rules_swift`, see `bazel mod explain rules_swift`). The workflow now removes
-Swift from `PATH`, so the probe is skipped. The C++ toolchain detection, by
-comparison, takes about 1.6 s.
+`rules_swift`, see `bazel mod explain rules_swift`). The workflow now deletes
+`swiftc` from the (throwaway) runner first, so the probe is skipped. The C++
+toolchain detection, by comparison, takes about 1.6 s.
 
 ## Versions
 
