@@ -55,6 +55,7 @@ caches from `bazel-contrib/setup-bazel`:
 | Cold (pull request, no caches) | 52 s | 29 | 3 of 3 |
 | Cold (first `main` run, saves the caches) | 65 s | 29 | 3 of 3 |
 | Caches restored (re-run of `main`) | 58 s | 0 (29 disk cache hits) | 0 of 3 (all cached) |
+| Caches restored, Swift probe skipped (PR #2) | 13 s | 0 (29 disk cache hits) | 0 of 3 (all cached) |
 
 The disk cache works (nothing was rebuilt or retested) but saves almost no
 time: most of each run went to the analysis phase, before anything is built.
@@ -77,6 +78,6 @@ Bazel 9.3.3 (Bzlmod only) · rules_cc 0.2.28 · rules_python 2.5.0 (Python 3.12)
 - [x] Bzlmod setup, C++ library + GoogleTest, Python analyzer + tests, cross-language integration test
 - [ ] Go ingest service (rules_go / Gazelle)
 - [x] GitHub Actions CI with Bazel disk/repository caching
-- [ ] Cut CI analysis time (profile; skip `rules_swift` toolchain detection)
+- [x] Cut CI analysis time (profile; skip `rules_swift` toolchain detection): cached run 58 s → 13 s
 - [ ] Self-hosted `bazel-remote` cache; measure cold vs. cached vs. incremental CI builds
 - [ ] Java service (embedded Jetty) and distroless images: `rules_oci` vs. Chainguard `apko`
