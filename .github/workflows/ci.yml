@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          # Bazelisk reads .bazelversion and fetches that Bazel release.
+          bazelisk-cache: true
+          # External dependencies (googletest, Python 3.12, ...).
+          repository-cache: true
+          # Build outputs, reused when inputs are unchanged.
+          disk-cache: ${{ github.workflow }}
+          # Pull requests read the caches; only main writes them.
+          cache-save: ${{ github.event_name != 'pull_request' }}
+
+      - run: bazel test //... --config=ci
