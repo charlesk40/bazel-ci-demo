@@ -22,4 +22,21 @@ jobs:
           # Pull requests read the caches; only main writes them.
           cache-save: ${{ github.event_name != 'pull_request' }}
 
-      - run: bazel test //... --config=ci
+      # rules_swift (pulled in indirectly: rules_cc -> protobuf -> rules_apple)
+      # probes any swiftc on PATH, which took 12-23 s per run on the runner's
+      # preinstalled Swift. This repo has no Swift code; with no swiftc found,
+      # rules_swift skips the probe. swiftc lives in /usr/local/bin with other
+      # tools, so remove it (the runner VM is discarded after the job).
+      - name: Remove preinstalled swiftc
+        run: |
+          while command -v swiftc >/dev/null; do sudo rm -f "$(command -v swiftc)"; done
+          echo "swiftc: $(command -v swiftc || echo none)"
+
+      - run: bazel test //... --config=ci --profile=${{ runner.temp }}/profile.json.gz
+
+      # Trace of where the time went; open it in https://ui.perfetto.dev.
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bazel-profile
+          path: ${{ runner.temp }}/profile.json.gz
