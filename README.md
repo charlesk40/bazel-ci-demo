@@ -57,10 +57,16 @@ caches from `bazel-contrib/setup-bazel`:
 | Caches restored (re-run of `main`) | 58 s | 0 (29 disk cache hits) | 0 of 3 (all cached) |
 
 The disk cache works (nothing was rebuilt or retested) but saves almost no
-time. About 47 s of every run goes to the analysis phase, setting up external
-repositories on the fresh machine. The repository cache holds the downloaded
-archives, but they are still unpacked and their repository rules run on every
-run. Compiling is a small part of the total (critical path about 7 s cold).
+time: most of each run went to the analysis phase, before anything is built.
+Compiling is a small part of the total (critical path about 7 s cold).
+
+A Bazel profile (`--profile`) showed the cause: about 23 s per run went to
+`rules_swift`'s Swift toolchain auto-detection, which runs the Swift compiler
+preinstalled on the runner to probe its features. This repo has no Swift code;
+`rules_swift` comes in indirectly (`rules_cc` → `protobuf` → `rules_apple` →
+`rules_swift`, see `bazel mod explain rules_swift`). The workflow now removes
+Swift from `PATH`, so the probe is skipped. The C++ toolchain detection, by
+comparison, takes about 1.6 s.
 
 ## Versions
 
@@ -71,6 +77,6 @@ Bazel 9.3.3 (Bzlmod only) · rules_cc 0.2.28 · rules_python 2.5.0 (Python 3.12)
 - [x] Bzlmod setup, C++ library + GoogleTest, Python analyzer + tests, cross-language integration test
 - [ ] Go ingest service (rules_go / Gazelle)
 - [x] GitHub Actions CI with Bazel disk/repository caching
-- [ ] Cut CI time spent setting up external repositories (`external-cache`, profiling)
+- [ ] Cut CI analysis time (profile; skip `rules_swift` toolchain detection)
 - [ ] Self-hosted `bazel-remote` cache; measure cold vs. cached vs. incremental CI builds
 - [ ] Java service (embedded Jetty) and distroless images: `rules_oci` vs. Chainguard `apko`

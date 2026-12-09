@@ -19,20 +19,23 @@ jobs:
           repository-cache: true
           # Build outputs, reused when inputs are unchanged.
           disk-cache: ${{ github.workflow }}
-          # Unpacked external repositories over 10 MB (e.g. the Python
-          # toolchain), so they aren't extracted and set up on every run.
-          external-cache: true
           # Pull requests read the caches; only main writes them.
           cache-save: ${{ github.event_name != 'pull_request' }}
 
-      - run: bazel test //... --config=ci --profile=${{ runner.temp }}/profile.json.gz
+      # rules_swift (pulled in indirectly: rules_cc -> protobuf -> rules_apple)
+      # probes any swiftc on PATH, which took ~23 s per run on the runner's
+      # preinstalled Swift. This repo has no Swift code, so hide it; with no
+      # swiftc found, rules_swift skips the probe.
+      - name: Hide preinstalled Swift from Bazel
+        run: |
+          echo "swiftc before: $(command -v swiftc || echo none)"
+          echo "PATH=$(echo "$PATH" | tr ':' '\n' | grep -vi swift | paste -sd: -)" >> "$GITHUB_ENV"
 
-      # Where the time went, by phase (loading, analysis, execution).
-      - if: always()
-        run: bazel analyze-profile ${{ runner.temp }}/profile.json.gz
+      - run: |
+          echo "swiftc now: $(command -v swiftc || echo none)"
+          bazel test //... --config=ci --profile=${{ runner.temp }}/profile.json.gz
 
-      # Full trace; open it in https://ui.perfetto.dev to see each step,
-      # including which external repositories were slow to set up.
+      # Trace of where the time went; open it in https://ui.perfetto.dev.
       - if: always()
         uses: actions/upload-artifact@v7
         with:
