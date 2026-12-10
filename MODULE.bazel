@@ -7,6 +7,8 @@ bazel_dep(name = "rules_cc", version = "0.2.28")
 bazel_dep(name = "rules_python", version = "2.5.0")
 bazel_dep(name = "rules_go", version = "0.65.0")
 bazel_dep(name = "gazelle", version = "0.54.0")
+bazel_dep(name = "rules_java", version = "9.9.0")  # 10.0.0 breaks rules_jvm_external 7.2
+bazel_dep(name = "rules_jvm_external", version = "7.2")
 bazel_dep(name = "googletest", version = "1.18.0.bcr.1", dev_dependency = True)
 
 # Hermetic Go toolchain: Bazel downloads this Go release; no local go needed.
@@ -28,3 +30,19 @@ python.toolchain(
 # Python 3 namespace packages instead.
 rules_python_config = use_extension("@rules_python//python/extensions:config.bzl", "config")
 rules_python_config.explicit_init_py(default = True)
+
+# Java dependencies from Maven Central (same jars Maven/Gradle would use).
+# maven_install.json pins exact versions and checksums; after changing the
+# artifacts list, regenerate it with: REPIN=1 bazel run @maven//:pin
+maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
+maven.install(
+    artifacts = [
+        "org.eclipse.jetty:jetty-server:12.1.16",
+        "junit:junit:4.13.2",
+    ],
+    lock_file = "//:maven_install.json",
+    # protobuf (pulled in by rules_cc etc.) adds artifacts to the same resolution.
+    known_contributing_modules = ["protobuf"],
+    repositories = ["https://repo1.maven.org/maven2"],
+)
+use_repo(maven, "maven")

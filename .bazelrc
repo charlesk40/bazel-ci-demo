@@ -11,5 +11,11 @@ common:ci --color=yes
 common:ci --curses=no
 common:ci --show_progress_rate_limit=5
 
+# Hermetic JDK: Bazel downloads JDK 21 instead of using a locally installed one.
+common --java_language_version=21
+common --java_runtime_version=remotejdk_21
+common --tool_java_language_version=21
+common --tool_java_runtime_version=remotejdk_21
+
 # Personal overrides (remote cache, etc.) go in user.bazelrc, which is git-ignored.
 try-import %workspace%/user.bazelrc

@@ -1,0 +1,35 @@
+load("@rules_java//java:java_test.bzl", "java_test")
+
+java_test(
+    name = "ReportTest",
+    size = "small",
+    srcs = ["ReportTest.java"],
+    test_class = "telemetry.report.ReportTest",
+    deps = [
+        "//java/telemetry/report",
+        "@maven//:junit_junit",
+    ],
+)
+
+# Cross-language test: Java depends on the C++ binary through runfiles. Paths
+# arrive as system properties; Java tests run from the runfiles root.
+java_test(
+    name = "ReportServerTest",
+    size = "small",
+    srcs = ["ReportServerTest.java"],
+    data = [
+        "//cpp/telemetry:telemetry_cli",
+        "//data:sample_telemetry.csv",
+        "//data:sensor_limits.csv",
+    ],
+    jvm_flags = [
+        "-Dtelemetry.cli=$(rootpath //cpp/telemetry:telemetry_cli)",
+        "-Dtelemetry.csv=$(rootpath //data:sample_telemetry.csv)",
+        "-Dtelemetry.limits=$(rootpath //data:sensor_limits.csv)",
+    ],
+    test_class = "telemetry.report.ReportServerTest",
+    deps = [
+        "//java/telemetry/report",
+        "@maven//:junit_junit",
+    ],
+)

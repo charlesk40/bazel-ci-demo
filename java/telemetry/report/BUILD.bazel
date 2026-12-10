@@ -1,0 +1,30 @@
+load("@rules_java//java:java_binary.bzl", "java_binary")
+load("@rules_java//java:java_library.bzl", "java_library")
+
+java_library(
+    name = "report",
+    srcs = [
+        "Limits.java",
+        "Report.java",
+        "ReportServer.java",
+        "SensorStats.java",
+        "TelemetryCli.java",
+    ],
+    visibility = ["//visibility:public"],
+    # Bazel's strict deps: every artifact whose classes are imported must be
+    # listed directly, even if jetty-server already pulls it in transitively.
+    deps = [
+        "@maven//:org_eclipse_jetty_jetty_http",
+        "@maven//:org_eclipse_jetty_jetty_io",
+        "@maven//:org_eclipse_jetty_jetty_server",
+        "@maven//:org_eclipse_jetty_jetty_util",
+    ],
+)
+
+# bazel build //java/telemetry/report:report_server_deploy.jar builds a single
+# self-contained jar (all dependencies included) for the container image.
+java_binary(
+    name = "report_server",
+    main_class = "telemetry.report.ReportServer",
+    runtime_deps = [":report"],
+)
