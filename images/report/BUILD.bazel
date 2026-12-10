@@ -1,0 +1,66 @@
+load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
+load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+
+# Container image for the Java report server, on a distroless base (no shell, no
+# package manager, non-root user). Linux x86-64 only: the C++ binary inside is
+# built by the host toolchain, so on macOS these targets are skipped.
+LINUX_AMD64 = [
+    "@platforms//os:linux",
+    "@platforms//cpu:x86_64",
+]
+
+# One layer per kind of content, so changing one doesn't re-upload the others.
+pkg_tar(
+    name = "cli_layer",
+    srcs = ["//cpp/telemetry:telemetry_cli_static"],
+    mode = "0755",
+    package_dir = "/app",
+    target_compatible_with = LINUX_AMD64,
+)
+
+pkg_tar(
+    name = "data_layer",
+    srcs = [
+        "//data:sample_telemetry.csv",
+        "//data:sensor_limits.csv",
+    ],
+    mode = "0644",
+    package_dir = "/data",
+    target_compatible_with = LINUX_AMD64,
+)
+
+pkg_tar(
+    name = "jar_layer",
+    srcs = ["//java/telemetry/report:report_server_deploy.jar"],
+    mode = "0644",
+    package_dir = "/app",
+    target_compatible_with = LINUX_AMD64,
+)
+
+oci_image(
+    name = "image",
+    base = "@distroless_java21_linux_amd64",
+    # The base image's entrypoint is already "java -jar".
+    cmd = [
+        "/app/report_server_deploy.jar",
+        "--port=8081",
+        "--cli=/app/telemetry_cli_static",
+        "--csv=/data/sample_telemetry.csv",
+        "--limits=/data/sensor_limits.csv",
+    ],
+    exposed_ports = ["8081/tcp"],
+    target_compatible_with = LINUX_AMD64,
+    tars = [
+        ":cli_layer",
+        ":data_layer",
+        ":jar_layer",
+    ],
+)
+
+# bazel run //images/report:load  (loads the image into Docker)
+oci_load(
+    name = "load",
+    image = ":image",
+    repo_tags = ["bazel-ci-demo/report:latest"],
+    target_compatible_with = LINUX_AMD64,
+)

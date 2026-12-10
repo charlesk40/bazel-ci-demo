@@ -34,6 +34,17 @@ jobs:
 
       - run: bazel test //... --config=ci --profile=${{ runner.temp }}/profile.json.gz
 
+      # Run the distroless image for real: /summary only works if the JVM, the
+      # C++ binary and the data files all work inside the container.
+      - name: Container smoke test
+        run: |
+          bazel run --config=ci //images/report:load
+          docker run -d --name report -p 8081:8081 bazel-ci-demo/report:latest
+          trap 'docker logs report; docker rm -f report' EXIT
+          curl -sf --retry 20 --retry-delay 1 --retry-all-errors localhost:8081/healthz
+          curl -sf localhost:8081/summary | tee /dev/stderr | grep -q 'min 22.8 below limit 24'
+          docker image ls bazel-ci-demo/report
+
       # Trace of where the time went; open it in https://ui.perfetto.dev.
       - if: always()
         uses: actions/upload-artifact@v7

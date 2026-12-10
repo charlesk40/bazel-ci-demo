@@ -16,6 +16,18 @@ cc_binary(
     deps = [":telemetry"],
 )
 
+# Statically linked, for container images: doesn't depend on the base image's
+# C/C++ libraries being as new as the build machine's. Linux only (macOS doesn't
+# support fully static binaries).
+cc_binary(
+    name = "telemetry_cli_static",
+    srcs = ["telemetry_cli.cc"],
+    linkopts = ["-static"],
+    target_compatible_with = ["@platforms//os:linux"],
+    visibility = ["//images:__subpackages__"],
+    deps = [":telemetry"],
+)
+
 cc_test(
     name = "telemetry_test",
     size = "small",

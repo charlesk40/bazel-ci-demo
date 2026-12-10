@@ -26,5 +26,6 @@ java_library(
 java_binary(
     name = "report_server",
     main_class = "telemetry.report.ReportServer",
+    visibility = ["//images:__subpackages__"],
     runtime_deps = [":report"],
 )
