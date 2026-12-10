@@ -1,0 +1,15 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+
+go_library(
+    name = "ingest_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/charlesk40/bazel-ci-demo/go/ingest/cmd/ingest",
+    visibility = ["//visibility:private"],
+    deps = ["//go/ingest"],
+)
+
+go_binary(
+    name = "ingest",
+    embed = [":ingest_lib"],
+    visibility = ["//visibility:public"],
+)

@@ -1,0 +1,10 @@
+load("@gazelle//:def.bzl", "gazelle")
+
+# Gazelle generates the BUILD files for Go code: bazel run //:gazelle
+# gazelle:prefix github.com/charlesk40/bazel-ci-demo
+#
+# C++ and Python BUILD files are written by hand; keep Gazelle out of them.
+# gazelle:exclude cpp
+# gazelle:exclude python
+# gazelle:exclude data
+gazelle(name = "gazelle")
