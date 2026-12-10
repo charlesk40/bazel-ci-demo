@@ -17,5 +17,9 @@ common --java_runtime_version=remotejdk_21
 common --tool_java_language_version=21
 common --tool_java_runtime_version=remotejdk_21
 
+# Local bazel-remote cache server (use with --config=remote-cache). Start it with
+# tools/bazel_remote.sh start.
+common:remote-cache --remote_cache=grpc://127.0.0.1:9092
+
 # Personal overrides (remote cache, etc.) go in user.bazelrc, which is git-ignored.
 try-import %workspace%/user.bazelrc
