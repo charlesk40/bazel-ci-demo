@@ -1,8 +1,8 @@
 # bazel-ci-demo
 
 A small multi-language Bazel monorepo for practicing build and CI infrastructure:
-hermetic toolchains, cross-language dependencies, caching, CI and distroless
-container images; next, a remote cache.
+hermetic toolchains, cross-language dependencies, caching, CI, distroless
+container images and a self-hosted remote cache.
 
 ## What's here
 
@@ -15,6 +15,7 @@ container images; next, a remote cache.
 | `python/analyzer:integration_test` | C++ + Python | Python test that runs the C++ binary, wired together through Bazel runfiles |
 | `java/telemetry/report` | Java + C++ | HTTP report service on embedded Jetty: `GET /summary` runs the C++ binary and returns stats and anomalies as JSON. Tests in `javatests/` |
 | `images/report` | — | Two container images of the report service: distroless and apko/Wolfi |
+| `tools` | — | Scripts to run a `bazel-remote` cache server and benchmark it |
 | `data` | — | Sample telemetry, including an out-of-range reading and a corrupted line; sensor limits for the report service |
 
 ## How the pieces fit together
@@ -145,6 +146,10 @@ bazel run //images/report:load          # distroless; or :load_apko
 docker run --rm -p 8081:8081 bazel-ci-demo/report:latest    # or report-apko
 images/report/smoke_test.sh            # check both images
 
+# Build with a local remote cache (needs Docker)
+tools/bazel_remote.sh start
+bazel test //... --config=remote-cache
+
 # After changing dependencies, update the lock files
 REPIN=1 bazel run @maven//:pin                              # Java
 bazel run @rules_apko//apko -- lock images/report/apko.yaml # Wolfi packages
@@ -209,9 +214,41 @@ downloaded ready-built:
 | Java service, pull request (PR #5) | 59 s | 34 (112 disk cache hits) | 2 of 7 |
 | Distroless image, pull request (PR #6) | 41 s | 14 (146 disk cache hits) | 0 of 7 (all cached) |
 
+## Remote cache (bazel-remote)
+
+[bazel-remote](https://github.com/buchgr/bazel-remote) stores build and test
+results on a server that Bazel asks before running each action.
+`tools/bazel_remote.sh` runs one in Docker, reachable only from the same
+machine because it has no password. `tools/cache_benchmark.sh` measures it:
+
+| Scenario | CI (`ubuntu-latest`) | MacBook | Actions run in CI (of 174) | Tests run (of 7) |
+|---|---|---|---|---|
+| Cold: no cache | 235 s | 34.6 s | 174 | 7 |
+| Cold: empty remote cache, filling it | 177 s | 35.7 s | 174 | 7 |
+| Cached: nothing changed | 40 s | 13.8 s | 0 | 0 |
+| Incremental: Python edit | 38 s | 14.1 s | 3 | 2 |
+| Incremental: C++ edit | 45 s | 16.8 s | 24 | 4 |
+
+Every run starts from an empty Bazel output base, like a new machine; only the
+remote cache carries over. These are single runs. The first CI row is probably
+slower than the second just because it ran first on a fresh machine: both do
+the same work.
+
+- **The cache cuts a fresh CI build to about a fifth.** The 40 s that's left is
+  setup (unpacking toolchains, analysis), which a remote cache doesn't store.
+- **A small edit costs about the same as no edit.** Only the affected actions
+  and tests run. A C++ edit affects more, because three other languages' tests
+  and the images use the C++ binary.
+
+Normal CI doesn't use it: its GitHub Actions disk cache already gives similar
+hits. GitHub's runners also can't reach a server on a laptop, so using it there
+would mean hosting one with authentication. It pays off when many people and
+CI share one cache. The `Cache benchmark` workflow reruns the measurements on
+demand.
+
 ## Versions
 
-Bazel 9.3.3 (Bzlmod only) · rules_cc 0.2.28 · rules_python 2.5.0 (Python 3.12) · rules_go 0.65.0 (Go 1.27.5) · gazelle 0.54.0 · rules_java 9.9.0 (JDK 21) · rules_jvm_external 7.2 · Jetty 12.1.16 · rules_oci 2.3.5 · rules_pkg 1.4.0 · rules_apko 1.5.56 · hermetic_cc_toolchain 4.3.0 · bazel_lib 3.9.0 · googletest 1.18.0.bcr.1
+Bazel 9.3.3 (Bzlmod only) · rules_cc 0.2.28 · rules_python 2.5.0 (Python 3.12) · rules_go 0.65.0 (Go 1.27.5) · gazelle 0.54.0 · rules_java 9.9.0 (JDK 21) · rules_jvm_external 7.2 · Jetty 12.1.16 · rules_oci 2.3.5 · rules_pkg 1.4.0 · rules_apko 1.5.56 · hermetic_cc_toolchain 4.3.0 · bazel_lib 3.9.0 · bazel-remote 2.6.4 · googletest 1.18.0.bcr.1
 
 ## Roadmap
 
@@ -219,6 +256,6 @@ Bazel 9.3.3 (Bzlmod only) · rules_cc 0.2.28 · rules_python 2.5.0 (Python 3.12)
 - [x] Go ingest service (rules_go / Gazelle)
 - [x] GitHub Actions CI with Bazel disk/repository caching
 - [x] Cut CI analysis time (profile; skip `rules_swift` toolchain detection): cached run 58 s → 13 s
-- [ ] Self-hosted `bazel-remote` cache; measure cold vs. cached vs. incremental CI builds
+- [x] Self-hosted `bazel-remote` cache; measure cold vs. cached vs. incremental CI builds
 - [x] Java service (embedded Jetty) and distroless images: `rules_oci` vs. Chainguard `apko`
 - [x] Build the full images on an Apple silicon Mac (cross-compile the C++ binary for Linux)
