@@ -1,0 +1,6 @@
+# Safe operating range per sensor: sensor,low,high (inclusive).
+# Used by the Java report service. Same values as DEFAULT_LIMITS in
+# python/analyzer/analyzer.py; keep the two in sync.
+temp_c,-40,85
+voltage_v,24,32
+pressure_kpa,90,110

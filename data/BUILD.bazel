@@ -1,4 +1,7 @@
 exports_files(
-    ["sample_telemetry.csv"],
+    [
+        "sample_telemetry.csv",
+        "sensor_limits.csv",
+    ],
     visibility = ["//visibility:public"],
 )
