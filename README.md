@@ -95,8 +95,8 @@ builds them with `rules_oci`, and Docker is only used to run them.
 | What's pinned | One image digest in `MODULE.bazel` | 3 packages in `apko.yaml`, 27 with dependencies in `apko.lock.json` |
 | Adding a system package | Switch base or add files by hand | Add a line and re-lock |
 | Getting security fixes | Wait for Google's new image, update the digest | Re-lock for the latest Wolfi packages |
-| Compressed size | 68.5 MB | 70.2 MB |
-| Size on disk | 272 MB | 266 MB |
+| Compressed size | 67.0 MB | 68.7 MB |
+| Size on disk | 268 MB | 263 MB |
 
 (Sizes for Linux x86-64, from `docker image ls` in CI.)
 
