@@ -15,14 +15,63 @@ cache and distroless container images.
 | `python/analyzer:integration_test` | C++ + Python | Python test that runs the C++ binary, wired together through Bazel runfiles |
 | `data` | — | Sample telemetry, including an out-of-range reading and a corrupted line |
 
+## How the pieces fit together
+
+The languages are tied together in two ways: **at runtime by text formats**,
+and **at build time by Bazel test dependencies**. No code calls across
+languages; each program is a separate process.
+
+### Runtime: a pipeline connected by text formats
+
 ```
-device ──POST──► //go/ingest/cmd/ingest ──► CSV ──► //cpp/telemetry:telemetry_cli ──► //python/analyzer
-                                    (or data/sample_telemetry.csv)
+device ──HTTP POST──► Go ingest ──writes──► CSV file ──stdin──► C++ telemetry_cli ──stdout──► Python analyzer
+                      (validates)           timestamp_ms,       (parse + stats)      sensor\tcount\t    (limit checks,
+                                            sensor,value                             min\tmax\tmean     exit 0 or 2)
 ```
 
-Tests: `//go/ingest:ingest_test`, `//go/ingest/integration:integration_test` (Go → C++),
-`//cpp/telemetry:telemetry_test`, `//python/analyzer:analyzer_test`,
-`//python/analyzer:integration_test` (Python → C++).
+| Link | How it's connected | Contract |
+|---|---|---|
+| Go → C++ | Go appends to a CSV file; C++ reads that file on stdin | `timestamp_ms,sensor,value`, one per line |
+| C++ → Python | Python runs the C++ binary as a subprocess (`run_cli`) and reads its stdout | Tab-separated `sensor, count, min, max, mean` |
+| Go ↔ Python | Not connected directly; Python sees Go's data only through C++ | — |
+
+Nothing chains the stages automatically: start the Go server, let readings
+arrive, then run the Python analyzer with `--cli` and `--csv` pointing at the
+file. `data/sample_telemetry.csv` stands in for ingested data.
+
+### Build time: Bazel wires the languages together for testing
+
+```
+//python/analyzer:integration_test ──data──► //cpp/telemetry:telemetry_cli ◄──data── //go/ingest/integration:integration_test
+                                 └──data──► //data:sample_telemetry.csv
+```
+
+- Both integration tests list the C++ binary in `data`. Bazel builds it first,
+  stages it in each test's runfiles, and passes its path as an argument
+  (`$(rootpath ...)`).
+- **Python integration test:** sample CSV → C++ binary → analyzer; checks that
+  only `voltage_v` is flagged.
+- **Go integration test:** POSTs readings to the Go handler → C++ binary
+  summarizes the stored file; checks the exact summary.
+- Changing C++ re-runs both cross-language tests; changing only Go re-runs
+  only the Go tests.
+
+| Test | Languages |
+|---|---|
+| `//go/ingest:ingest_test` | Go |
+| `//go/ingest/integration:integration_test` | Go → C++ |
+| `//cpp/telemetry:telemetry_test` | C++ (GoogleTest) |
+| `//python/analyzer:analyzer_test` | Python |
+| `//python/analyzer:integration_test` | Python → C++ |
+
+### Known weak spot: the CSV rules are written twice
+
+`telemetry::ParseLine` (C++) and `ingest.ParseLine` (Go) implement the same
+validation separately. They're kept in sync only by convention: the Go unit
+test mirrors the C++ test's rejected inputs, and the Go integration test proves
+Go's output is accepted by C++. A one-sided change (e.g. Go starting to reject
+input C++ accepts) wouldn't always be caught. The usual fix is a shared schema
+such as Protocol Buffers that generates the code for every language.
 
 ## Quick start
 
@@ -80,6 +129,21 @@ preinstalled on the runner to probe its features. This repo has no Swift code;
 `rules_swift`, see `bazel mod explain rules_swift`). The workflow now deletes
 `swiftc` from the (throwaway) runner first, so the probe is skipped. The C++
 toolchain detection, by comparison, takes about 1.6 s.
+
+After adding Go (PR #3), 196 actions instead of 72:
+
+| Scenario | Wall time | Actions run | Tests run |
+|---|---|---|---|
+| Cold (pull request) | 131 s | 112 (29 disk cache hits) | 2 of 5 |
+| Cold (first `main` run, saves the caches) | 192 s | 112 (29 disk cache hits) | 2 of 5 |
+| Caches restored (re-run of `main`) | 16 s | 0 (112 disk cache hits) | 0 of 5 (all cached) |
+
+Our Go code builds in about a second; the cold time is the Go toolchain:
+compiling the Go standard library from source (~65 s, twice in parallel: for
+targets and for tools) and rules_go's builder (39 s), both then served from the
+disk cache. Gazelle's repository tools (38 s cold) also disappear from cached
+runs, most likely through Bazel's repository contents cache (kept inside the
+repository cache, which grew from 184 to 339 MiB).
 
 ## Versions
 
