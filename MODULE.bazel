@@ -12,6 +12,8 @@ bazel_dep(name = "rules_jvm_external", version = "7.2")
 bazel_dep(name = "rules_oci", version = "2.3.5")
 bazel_dep(name = "rules_pkg", version = "1.4.0")
 bazel_dep(name = "rules_apko", version = "1.5.56")
+bazel_dep(name = "hermetic_cc_toolchain", version = "4.3.0")
+bazel_dep(name = "bazel_lib", version = "3.9.0")
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "googletest", version = "1.18.0.bcr.1", dev_dependency = True)
 
@@ -58,9 +60,17 @@ oci.pull(
     name = "distroless_java21",
     digest = "sha256:249e69f52732caa6fe4d316fbad209a624ca9652f9c3f61a0dfc91105bdee0e3",  # nonroot
     image = "gcr.io/distroless/java21-debian13",
-    platforms = ["linux/amd64"],
+    platforms = [
+        "linux/amd64",
+        "linux/arm64/v8",
+    ],
 )
-use_repo(oci, "distroless_java21", "distroless_java21_linux_amd64")
+use_repo(
+    oci,
+    "distroless_java21",
+    "distroless_java21_linux_amd64",
+    "distroless_java21_linux_arm64_v8",
+)
 
 # Chainguard-style base image: Wolfi packages assembled by apko, pinned in
 # apko.lock.json (see images/report/apko.yaml).
@@ -70,3 +80,15 @@ apko.translate_lock(
     lock = "//images/report:apko.lock.json",
 )
 use_repo(apko, "report_apko_lock")
+
+# C++ cross-compiler (zig), so any machine can build the Linux C++ binary for
+# the container images. Only the musl toolchains are registered, and they match
+# only when a target asks for a musl platform, so ordinary builds keep using the
+# machine's own compiler.
+zig = use_extension("@hermetic_cc_toolchain//toolchain:ext.bzl", "toolchains")
+use_repo(zig, "zig_sdk")
+
+register_toolchains(
+    "@zig_sdk//libc_aware/toolchain:linux_amd64_musl",
+    "@zig_sdk//libc_aware/toolchain:linux_arm64_musl",
+)

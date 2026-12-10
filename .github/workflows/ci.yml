@@ -34,22 +34,8 @@ jobs:
 
       - run: bazel test //... --config=ci --profile=${{ runner.temp }}/profile.json.gz
 
-      # Run both images for real: /summary only works if the JVM, the C++
-      # binary and the data files all work inside the container.
       - name: Container smoke test
-        run: |
-          trap 'docker logs report; docker rm -f report' EXIT
-          bazel run --config=ci //images/report:load
-          bazel run --config=ci //images/report:load_apko
-          for image in report report-apko; do
-            echo "=== $image"
-            docker run -d --name report -p 8081:8081 "bazel-ci-demo/$image:latest"
-            curl -sf --retry 20 --retry-delay 1 --retry-all-errors localhost:8081/healthz
-            curl -sf localhost:8081/summary | tee /dev/stderr | grep -q 'min 22.8 below limit 24'
-            docker rm -f report
-          done
-          trap - EXIT
-          docker image ls
+        run: images/report/smoke_test.sh --config=ci
 
       # Trace of where the time went; open it in https://ui.perfetto.dev.
       - if: always()

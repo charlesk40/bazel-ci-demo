@@ -104,14 +104,15 @@ The Java runtime dominates both, so size doesn't decide it. Distroless is less
 to maintain; apko fits when an app needs specific packages or faster fixes.
 Known vulnerabilities, Chainguard's main selling point, aren't compared yet.
 
-The C++ binary in the images is statically linked
-(`//cpp/telemetry:telemetry_cli_static`), so it doesn't depend on the base's
-C/C++ libraries matching the build machine's. CI starts both containers and
-checks `/summary`.
+The images are for Linux on the build machine's CPU: ARM on an Apple silicon
+Mac, x86-64 in CI. The jar runs anywhere, but the C++ binary has to be a Linux
+one, so Bazel cross-compiles it (`//images/report:linux_cli`) with zig, through
+`hermetic_cc_toolchain`. It's statically linked, so it doesn't depend on the
+base image's C/C++ libraries. Everything else still uses the machine's own C++
+compiler.
 
-The full images build only on Linux x86-64, because the C++ binary comes from
-the host compiler; elsewhere Bazel skips them. The apko base alone
-(`//images/report:apko_base`) also builds on an Apple silicon Mac.
+`images/report/smoke_test.sh` runs both images in Docker and checks
+`/summary`; CI runs the same script.
 
 ## Quick start
 
@@ -139,9 +140,10 @@ bazel run //java/telemetry/report:report_server -- --port=8081 \
   --csv="$PWD/data/sample_telemetry.csv" --limits="$PWD/data/sensor_limits.csv"
 curl localhost:8081/summary
 
-# The same service as a container (Linux x86-64, needs Docker)
+# The same service as a container (needs Docker)
 bazel run //images/report:load          # distroless; or :load_apko
 docker run --rm -p 8081:8081 bazel-ci-demo/report:latest    # or report-apko
+images/report/smoke_test.sh            # check both images
 
 # After changing dependencies, update the lock files
 REPIN=1 bazel run @maven//:pin                              # Java
@@ -209,7 +211,7 @@ downloaded ready-built:
 
 ## Versions
 
-Bazel 9.3.3 (Bzlmod only) · rules_cc 0.2.28 · rules_python 2.5.0 (Python 3.12) · rules_go 0.65.0 (Go 1.27.5) · gazelle 0.54.0 · rules_java 9.9.0 (JDK 21) · rules_jvm_external 7.2 · Jetty 12.1.16 · rules_oci 2.3.5 · rules_pkg 1.4.0 · rules_apko 1.5.56 · googletest 1.18.0.bcr.1
+Bazel 9.3.3 (Bzlmod only) · rules_cc 0.2.28 · rules_python 2.5.0 (Python 3.12) · rules_go 0.65.0 (Go 1.27.5) · gazelle 0.54.0 · rules_java 9.9.0 (JDK 21) · rules_jvm_external 7.2 · Jetty 12.1.16 · rules_oci 2.3.5 · rules_pkg 1.4.0 · rules_apko 1.5.56 · hermetic_cc_toolchain 4.3.0 · bazel_lib 3.9.0 · googletest 1.18.0.bcr.1
 
 ## Roadmap
 
@@ -219,4 +221,4 @@ Bazel 9.3.3 (Bzlmod only) · rules_cc 0.2.28 · rules_python 2.5.0 (Python 3.12)
 - [x] Cut CI analysis time (profile; skip `rules_swift` toolchain detection): cached run 58 s → 13 s
 - [ ] Self-hosted `bazel-remote` cache; measure cold vs. cached vs. incremental CI builds
 - [x] Java service (embedded Jetty) and distroless images: `rules_oci` vs. Chainguard `apko`
-- [ ] Build the full images on an Apple silicon Mac (cross-compile the C++ binary for Linux)
+- [x] Build the full images on an Apple silicon Mac (cross-compile the C++ binary for Linux)
