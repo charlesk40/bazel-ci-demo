@@ -43,21 +43,34 @@ measure() {
   shift
   wipe_output_base
   echo "--- $label" >&2
-  if ! (cd "$SRC" && bazel --output_base="$BASE" test //... --color=no --curses=no \
-      --disk_cache= "$@") >"$log" 2>&1; then
+  if ! (cd "$SRC" && bazel --output_base="$BASE" test //... "$@" --color=no --curses=no \
+      --disk_cache=) >"$log" 2>&1; then
     tail -50 "$log" >&2
     exit 1
   fi
-  local elapsed processes tests hits executed
+  local elapsed processes tests counts
   elapsed="$(sed -n 's/.*Elapsed time: \([0-9.]*\)s.*/\1/p' "$log" | tail -1)"
   processes="$(sed -n 's/^.*INFO: \([0-9]* process.*\)/\1/p' "$log" | tail -1)"
-  hits="$(sed -n 's/.*[^0-9]\([0-9][0-9]*\) remote cache hit.*/\1/p' <<<" $processes")"
   tests="$(sed -n 's/^Executed \([0-9]*\) out of \([0-9]*\) test.*/\1 of \2/p' "$log")"
-  # Everything that isn't a cache hit or Bazel's own bookkeeping really ran.
-  executed="$(tr ',' '\n' <<<"${processes#*:}" | sed 's/\.$//' |
-    grep -vE 'cache hit|internal' | awk '{n += $1} END {print n + 0}')"
+  if [ -z "$elapsed" ] || [ -z "$processes" ] || [ -z "$tests" ]; then
+    echo "couldn't read Bazel's summary:" >&2
+    tail -20 "$log" >&2
+    exit 1
+  fi
+  # e.g. "334 processes: 150 remote cache hit, 155 internal, 29 darwin-sandbox."
+  # Anything that isn't a cache hit or Bazel's own bookkeeping really ran.
+  counts="$(awk '{
+    sub(/^[^:]*: /, "")
+    n = split($0, parts, ", ")
+    for (i = 1; i <= n; i++) {
+      split(parts[i], words, " ")
+      if (parts[i] ~ /remote cache hit/) hits += words[1]
+      else if (parts[i] !~ /cache hit|internal/) ran += words[1]
+    }
+    print ran + 0 " | " hits + 0
+  }' <<<"$processes")"
   echo "    $processes" >&2
-  echo "| $label | $elapsed s | $executed | ${hits:-0} | $tests |" >>"$WORK/table"
+  echo "| $label | $elapsed s | $counts | $tests |" >>"$WORK/table"
 }
 
 CACHE="--remote_cache=grpc://127.0.0.1:$BAZEL_REMOTE_GRPC_PORT"
