@@ -11,6 +11,7 @@ bazel_dep(name = "rules_java", version = "9.9.0")  # 10.0.0 breaks rules_jvm_ext
 bazel_dep(name = "rules_jvm_external", version = "7.2")
 bazel_dep(name = "rules_oci", version = "2.3.5")
 bazel_dep(name = "rules_pkg", version = "1.4.0")
+bazel_dep(name = "rules_apko", version = "1.5.56")
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "googletest", version = "1.18.0.bcr.1", dev_dependency = True)
 
@@ -60,3 +61,12 @@ oci.pull(
     platforms = ["linux/amd64"],
 )
 use_repo(oci, "distroless_java21", "distroless_java21_linux_amd64")
+
+# Chainguard-style base image: Wolfi packages assembled by apko, pinned in
+# apko.lock.json (see images/report/apko.yaml).
+apko = use_extension("@rules_apko//apko:extensions.bzl", "apko")
+apko.translate_lock(
+    name = "report_apko_lock",
+    lock = "//images/report:apko.lock.json",
+)
+use_repo(apko, "report_apko_lock")

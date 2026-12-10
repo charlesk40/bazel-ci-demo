@@ -1,0 +1,30 @@
+# Base image assembled by apko from Wolfi packages (Chainguard's Linux
+# distribution). apko resolves each package's own dependencies; the exact
+# versions are pinned in apko.lock.json. To update them:
+#   bazel run @rules_apko//apko -- lock images/report/apko.yaml
+contents:
+  keyring:
+    - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+  repositories:
+    - https://packages.wolfi.dev/os
+  packages:
+    - wolfi-baselayout
+    - ca-certificates-bundle
+    - openjdk-21-jre-headless
+
+accounts:
+  groups:
+    - groupname: nonroot
+      gid: 65532
+  users:
+    - username: nonroot
+      uid: 65532
+      gid: 65532
+  run-as: 65532
+
+entrypoint:
+  command: /usr/lib/jvm/java-21-openjdk/bin/java -jar
+
+archs:
+  - x86_64
+  - aarch64
