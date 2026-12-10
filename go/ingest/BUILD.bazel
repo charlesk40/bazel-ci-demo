@@ -1,0 +1,14 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "ingest",
+    srcs = ["ingest.go"],
+    importpath = "github.com/charlesk40/bazel-ci-demo/go/ingest",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "ingest_test",
+    srcs = ["ingest_test.go"],
+    embed = [":ingest"],
+)
