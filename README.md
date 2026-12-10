@@ -1,8 +1,8 @@
 # bazel-ci-demo
 
 A small multi-language Bazel monorepo for practicing build and CI infrastructure:
-hermetic toolchains, cross-language dependencies, caching and CI; next, a remote
-cache and distroless container images.
+hermetic toolchains, cross-language dependencies, caching, CI and distroless
+container images; next, a remote cache.
 
 ## What's here
 
@@ -13,7 +13,9 @@ cache and distroless container images.
 | `cpp/telemetry` | C++ | Parses `timestamp_ms,sensor,value` telemetry and computes per-sensor stats; GoogleTest unit tests; `telemetry_cli` binary |
 | `python/analyzer` | Python | Flags sensors outside safe operating limits; unit tests |
 | `python/analyzer:integration_test` | C++ + Python | Python test that runs the C++ binary, wired together through Bazel runfiles |
-| `data` | — | Sample telemetry, including an out-of-range reading and a corrupted line |
+| `java/telemetry/report` | Java + C++ | HTTP report service on embedded Jetty: `GET /summary` runs the C++ binary and returns stats and anomalies as JSON. Tests in `javatests/` |
+| `images/report` | — | Two container images of the report service: distroless and apko/Wolfi |
+| `data` | — | Sample telemetry, including an out-of-range reading and a corrupted line; sensor limits for the report service |
 
 ## How the pieces fit together
 
@@ -24,36 +26,39 @@ languages; each program is a separate process.
 ### Runtime: a pipeline connected by text formats
 
 ```
-device ──HTTP POST──► Go ingest ──writes──► CSV file ──stdin──► C++ telemetry_cli ──stdout──► Python analyzer
-                      (validates)           timestamp_ms,       (parse + stats)      sensor\tcount\t    (limit checks,
-                                            sensor,value                             min\tmax\tmean     exit 0 or 2)
+device ──HTTP POST──► Go ingest ──► CSV file ──► C++ telemetry_cli ──┬──► Python analyzer    (terminal report, exit 0 or 2)
+                      (validates)                (parse + stats)     └──► Java report server (GET /summary, JSON)
 ```
 
 | Link | How it's connected | Contract |
 |---|---|---|
 | Go → C++ | Go appends to a CSV file; C++ reads that file on stdin | `timestamp_ms,sensor,value`, one per line |
 | C++ → Python | Python runs the C++ binary as a subprocess (`run_cli`) and reads its stdout | Tab-separated `sensor, count, min, max, mean` |
-| Go ↔ Python | Not connected directly; Python sees Go's data only through C++ | — |
+| C++ → Java | Java runs the C++ binary as a subprocess on each `/summary` request | Same tab-separated rows |
+| Go ↔ Python, Java | Not connected directly; they see Go's data only through C++ | — |
 
 Nothing chains the stages automatically: start the Go server, let readings
-arrive, then run the Python analyzer with `--cli` and `--csv` pointing at the
-file. `data/sample_telemetry.csv` stands in for ingested data.
+arrive, then point the Python analyzer or the Java report server at the file
+with `--cli` and `--csv`. `data/sample_telemetry.csv` stands in for ingested data.
 
 ### Build time: Bazel wires the languages together for testing
 
 ```
-//python/analyzer:integration_test ──data──► //cpp/telemetry:telemetry_cli ◄──data── //go/ingest/integration:integration_test
-                                 └──data──► //data:sample_telemetry.csv
+//go/ingest/integration:integration_test     ──┐
+//python/analyzer:integration_test           ──┼──data──► //cpp/telemetry:telemetry_cli
+//javatests/telemetry/report:ReportServerTest ─┘
 ```
 
-- Both integration tests list the C++ binary in `data`. Bazel builds it first,
-  stages it in each test's runfiles, and passes its path as an argument
-  (`$(rootpath ...)`).
+- All three cross-language tests list the C++ binary in `data`. Bazel builds it
+  first, stages it in each test's runfiles, and passes its path in with
+  `$(rootpath ...)`.
 - **Python integration test:** sample CSV → C++ binary → analyzer; checks that
   only `voltage_v` is flagged.
 - **Go integration test:** POSTs readings to the Go handler → C++ binary
   summarizes the stored file; checks the exact summary.
-- Changing C++ re-runs both cross-language tests; changing only Go re-runs
+- **Java integration test:** starts the report server on the sample CSV; checks
+  the JSON from `/summary`.
+- Changing C++ re-runs all three cross-language tests; changing only Go re-runs
   only the Go tests.
 
 | Test | Languages |
@@ -63,21 +68,56 @@ file. `data/sample_telemetry.csv` stands in for ingested data.
 | `//cpp/telemetry:telemetry_test` | C++ (GoogleTest) |
 | `//python/analyzer:analyzer_test` | Python |
 | `//python/analyzer:integration_test` | Python → C++ |
+| `//javatests/telemetry/report:ReportTest` | Java |
+| `//javatests/telemetry/report:ReportServerTest` | Java → C++ |
 
-### Known weak spot: the CSV rules are written twice
+### Known weak spots: rules written twice
 
-`telemetry::ParseLine` (C++) and `ingest.ParseLine` (Go) implement the same
-validation separately. They're kept in sync only by convention: the Go unit
-test mirrors the C++ test's rejected inputs, and the Go integration test proves
-Go's output is accepted by C++. A one-sided change (e.g. Go starting to reject
-input C++ accepts) wouldn't always be caught. The usual fix is a shared schema
-such as Protocol Buffers that generates the code for every language.
+- **CSV rules:** `telemetry::ParseLine` (C++) and `ingest.ParseLine` (Go)
+  implement the same validation. The Go unit test mirrors the C++ test's
+  rejected inputs, and the Go integration test proves C++ accepts Go's output,
+  but a one-sided change wouldn't always be caught. The usual fix is a shared
+  schema such as Protocol Buffers that generates the code for every language.
+- **Safe limits and anomaly checks:** Python has them in `analyzer.py`; Java
+  has its own checks and reads the limits from `data/sensor_limits.csv`.
+  Nothing tests that the two agree.
+
+## Container images
+
+The report service is packaged twice, with the same three app layers (the jar,
+the C++ binary, the data files) on two different bases. Both run as a non-root
+user with no shell or package manager, and neither needs a Dockerfile: Bazel
+builds them with `rules_oci`, and Docker is only used to run them.
+
+| | Distroless (`:image`) | apko + Wolfi (`:image_apko`) |
+|---|---|---|
+| Who assembles the base | Google; downloaded ready-made | This repo, from a package list |
+| What's pinned | One image digest in `MODULE.bazel` | 3 packages in `apko.yaml`, 27 with dependencies in `apko.lock.json` |
+| Adding a system package | Switch base or add files by hand | Add a line and re-lock |
+| Getting security fixes | Wait for Google's new image, update the digest | Re-lock for the latest Wolfi packages |
+| Compressed size | 68.5 MB | 70.2 MB |
+| Size on disk | 272 MB | 266 MB |
+
+(Sizes for Linux x86-64, from `docker image ls` in CI.)
+
+The Java runtime dominates both, so size doesn't decide it. Distroless is less
+to maintain; apko fits when an app needs specific packages or faster fixes.
+Known vulnerabilities, Chainguard's main selling point, aren't compared yet.
+
+The C++ binary in the images is statically linked
+(`//cpp/telemetry:telemetry_cli_static`), so it doesn't depend on the base's
+C/C++ libraries matching the build machine's. CI starts both containers and
+checks `/summary`.
+
+The full images build only on Linux x86-64, because the C++ binary comes from
+the host compiler; elsewhere Bazel skips them. The apko base alone
+(`//images/report:apko_base`) also builds on an Apple silicon Mac.
 
 ## Quick start
 
 Requires [Bazelisk](https://github.com/bazelbuild/bazelisk) (installed as `bazel`); it
-downloads the Bazel version pinned in `.bazelversion`. Python and Go come from hermetic
-toolchains, so neither `python3` nor `go` needs to be installed.
+downloads the Bazel version pinned in `.bazelversion`. Python, Go and Java come from
+hermetic toolchains, so none of them needs to be installed.
 
 ```bash
 bazel test //...                      # build everything and run all tests
@@ -92,6 +132,20 @@ bazel run //python/analyzer -- \
 # Ingest service: start it, then POST readings (one per line)
 bazel run //go/ingest/cmd/ingest -- --addr=:8080 --out=/tmp/telemetry.csv
 curl --data-binary $'1765300000000,temp_c,21.5\n' localhost:8080/telemetry
+
+# Report service: per-sensor stats and anomalies as JSON
+bazel run //java/telemetry/report:report_server -- --port=8081 \
+  --cli="$PWD/bazel-bin/cpp/telemetry/telemetry_cli" \
+  --csv="$PWD/data/sample_telemetry.csv" --limits="$PWD/data/sensor_limits.csv"
+curl localhost:8081/summary
+
+# The same service as a container (Linux x86-64, needs Docker)
+bazel run //images/report:load          # distroless; or :load_apko
+docker run --rm -p 8081:8081 bazel-ci-demo/report:latest    # or report-apko
+
+# After changing dependencies, update the lock files
+REPIN=1 bazel run @maven//:pin                              # Java
+bazel run @rules_apko//apko -- lock images/report/apko.yaml # Wolfi packages
 
 # After adding or changing Go imports, regenerate Go BUILD files
 bazel run //:gazelle
@@ -134,8 +188,8 @@ After adding Go (PR #3), 196 actions instead of 72:
 
 | Scenario | Wall time | Actions run | Tests run |
 |---|---|---|---|
-| Cold (pull request) | 131 s | 112 (29 disk cache hits) | 2 of 5 |
-| Cold (first `main` run, saves the caches) | 192 s | 112 (29 disk cache hits) | 2 of 5 |
+| Cold (pull request) | 131 s | 83 (29 disk cache hits) | 2 of 5 |
+| Cold (first `main` run, saves the caches) | 192 s | 83 (29 disk cache hits) | 2 of 5 |
 | Caches restored (re-run of `main`) | 16 s | 0 (112 disk cache hits) | 0 of 5 (all cached) |
 
 Our Go code builds in about a second; the cold time is the Go toolchain:
@@ -145,9 +199,17 @@ disk cache. Gazelle's repository tools (38 s cold) also disappear from cached
 runs, most likely through Bazel's repository contents cache (kept inside the
 repository cache, which grew from 184 to 339 MiB).
 
+Adding Java and the images was much cheaper, because the JDK and Jetty are
+downloaded ready-built:
+
+| Scenario | Wall time | Actions run | Tests run |
+|---|---|---|---|
+| Java service, pull request (PR #5) | 59 s | 34 (112 disk cache hits) | 2 of 7 |
+| Distroless image, pull request (PR #6) | 41 s | 14 (146 disk cache hits) | 0 of 7 (all cached) |
+
 ## Versions
 
-Bazel 9.3.3 (Bzlmod only) · rules_cc 0.2.28 · rules_python 2.5.0 (Python 3.12) · rules_go 0.65.0 (Go 1.27.5) · gazelle 0.54.0 · googletest 1.18.0.bcr.1
+Bazel 9.3.3 (Bzlmod only) · rules_cc 0.2.28 · rules_python 2.5.0 (Python 3.12) · rules_go 0.65.0 (Go 1.27.5) · gazelle 0.54.0 · rules_java 9.9.0 (JDK 21) · rules_jvm_external 7.2 · Jetty 12.1.16 · rules_oci 2.3.5 · rules_pkg 1.4.0 · rules_apko 1.5.56 · googletest 1.18.0.bcr.1
 
 ## Roadmap
 
@@ -156,4 +218,5 @@ Bazel 9.3.3 (Bzlmod only) · rules_cc 0.2.28 · rules_python 2.5.0 (Python 3.12)
 - [x] GitHub Actions CI with Bazel disk/repository caching
 - [x] Cut CI analysis time (profile; skip `rules_swift` toolchain detection): cached run 58 s → 13 s
 - [ ] Self-hosted `bazel-remote` cache; measure cold vs. cached vs. incremental CI builds
-- [ ] Java service (embedded Jetty) and distroless images: `rules_oci` vs. Chainguard `apko`
+- [x] Java service (embedded Jetty) and distroless images: `rules_oci` vs. Chainguard `apko`
+- [ ] Build the full images on an Apple silicon Mac (cross-compile the C++ binary for Linux)
